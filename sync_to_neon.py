@@ -351,6 +351,44 @@ def fit_pitcher_models():
     return models
 
 
+POS_NUM_MAP = {
+    "1": "P", "2": "C", "3": "1B", "4": "2B", "5": "3B",
+    "6": "SS", "7": "LF", "8": "CF", "9": "RF", "D": "DH",
+}
+
+
+def parse_bref_pos(raw_pos) -> str:
+    """Extract primary position from Baseball Reference Pos summary strings like *6/4H, H/8, or 789."""
+    if pd.isna(raw_pos):
+        return ""
+    # Scan every digit/position token in order (skipping pinch-hit H / pinch-run R markers)
+    cleaned = re.sub(r"[*#]", "", str(raw_pos)).upper()
+    for ch in cleaned:
+        if ch in POS_NUM_MAP and ch != "1":
+            return POS_NUM_MAP[ch]
+    for token in re.split(r"[^A-Z0-9]+", cleaned):
+        if token in POS_DIFFICULTY and token != "P":
+            return token
+    return ""
+
+
+def fetch_career_primary_positions() -> dict:
+    """Return norm_name -> career primary POS from Chadwick Fielding.csv."""
+    people = pd.read_csv(f"{LAHMAN_BASE}/core/People.csv")[["playerID", "nameFirst", "nameLast"]]
+    people["norm_name"] = (people["nameFirst"].fillna("") + " " + people["nameLast"].fillna("")).apply(normalize_name)
+    people = people[people["norm_name"] != ""].drop_duplicates(subset=["playerID"])
+
+    fielding = pd.read_csv(f"{LAHMAN_BASE}/core/Fielding.csv")[["playerID", "POS", "G"]]
+    fielding = fielding[fielding["POS"] != "P"]
+    top_pos = (
+        fielding.groupby(["playerID", "POS"], as_index=False)["G"].sum()
+        .sort_values("G", ascending=False)
+        .drop_duplicates("playerID")
+        .merge(people[["playerID", "norm_name"]], on="playerID", how="inner")
+    )
+    return dict(zip(top_pos["norm_name"], top_pos["POS"]))
+
+
 def fetch_active_fielding_bref(season: int = 2026) -> pd.DataFrame:
     """Fetch active season standard fielding stats from Baseball Reference for primary POS, RF/9, and FLD%."""
     url = f"https://www.baseball-reference.com/leagues/majors/{season}-standard-fielding.shtml"
@@ -362,6 +400,8 @@ def fetch_active_fielding_bref(season: int = 2026) -> pd.DataFrame:
         tables = pd.read_html(StringIO(cleaned_html))
         target = None
         for t in tables:
+            if isinstance(t.columns, pd.MultiIndex):
+                t.columns = [c[-1] for c in t.columns]
             if "Name" in t.columns and "Pos" in t.columns and "Inn" in t.columns:
                 target = t
                 break
@@ -529,16 +569,32 @@ def run_pipeline(season: int = 2026):
     ab_df["BB_162"] = (ab_df["BB"] / ab_df["G"].replace(0, np.nan)) * 162
     ab_df["SB_162"] = (ab_df["SB"] / ab_df["G"].replace(0, np.nan)) * 162
 
+    bref_bat_pos = {}
+    pos_col = next((c for c in act_bat.columns if c.lower() in ("pos", "pos summary", "pos_summary")), None)
+    if pos_col:
+        for _, r in act_bat.iterrows():
+            nm = normalize_name(re.sub(r"[*#]", "", str(r.get("Name", ""))))
+            parsed = parse_bref_pos(r.get(pos_col))
+            if nm and parsed and parsed != "P":
+                bref_bat_pos[nm] = parsed
+
+    career_pos_map = fetch_career_primary_positions()
+
     if not act_fld.empty:
         ab_df = ab_df.merge(act_fld, on="norm_name", how="left")
     else:
-        ab_df["POS"] = "OF"
-        ab_df["pos_value"] = 0.45
+        ab_df["POS"] = np.nan
+        ab_df["pos_value"] = np.nan
         ab_df["rf9_above_pos"] = 0.0
         ab_df["fld_pct_above_pos"] = 0.0
 
-    ab_df["POS"] = ab_df["POS"].fillna("DH")
-    ab_df["pos_value"] = ab_df["pos_value"].fillna(0.0)
+    ab_df["POS"] = (
+        ab_df["POS"]
+        .fillna(ab_df["norm_name"].map(bref_bat_pos))
+        .fillna(ab_df["norm_name"].map(career_pos_map))
+        .fillna("DH")
+    )
+    ab_df["pos_value"] = ab_df["POS"].map(POS_DIFFICULTY).fillna(0.0)
     ab_df["rf9_above_pos"] = ab_df["rf9_above_pos"].fillna(0.0)
     ab_df["fld_pct_above_pos"] = ab_df["fld_pct_above_pos"].fillna(0.0)
     ab_df["gg_per_162"] = np.where(ab_df["norm_name"].isin(ACTIVE_2026_GOLD_GLOVES), 1.0, 0.0)
