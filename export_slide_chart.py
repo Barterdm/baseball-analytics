@@ -16,11 +16,11 @@ load_dotenv(".env.local")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_PATH = os.path.join(BASE_DIR, "hof_value_quadrant_16x9.png")
-MAX_AGE = 30
+MAX_AGE = 31
 MIN_HOF = -0.35
 INCLUDE_PRE_ARB = False
-SPOTLIGHT_N = 15
-LABEL_N = 9
+BARGAIN_SPOTLIGHT_N = 10
+RIGHT_SIDE_SPOTLIGHT_N = 8
 
 
 def get_engine():
@@ -85,90 +85,111 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
     }
     df["Cohort"] = df["role"].map(role_labels).fillna(df["role"])
 
-    # Separate top spotlight bargains from background context dots
-    spotlight = (
+    bargains = (
         df[df["salary_surplus_k"] > 0]
         .sort_values("bargain_index", ascending=False)
-        .head(SPOTLIGHT_N)
+        .head(BARGAIN_SPOTLIGHT_N)
     )
+    right_stars = (
+        df[df["hof_score"] >= 1.25]
+        .sort_values("hof_score", ascending=False)
+        .head(RIGHT_SIDE_SPOTLIGHT_N)
+    )
+
+    spotlight = pd.concat([bargains, right_stars]).drop_duplicates(subset=["player_name", "pos"])
     background = df.drop(index=spotlight.index)
 
     sns.set_theme(style="white", context="talk")
-    fig, ax = plt.subplots(figsize=(11.5, 7.2), dpi=300)
+    fig, ax = plt.subplots(figsize=(12.4, 7.4), dpi=300)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("#F8FAFC")
 
-    # Layer 1: Muted background population (prevents dot clutter)
+    ax.set_yscale("symlog", linthresh=12000, linscale=1.15)
+
     ax.scatter(
         background["hof_score"],
         background["salary_surplus_k"],
-        s=34,
-        color="#94A3B8",
-        alpha=0.28,
-        edgecolors="none",
+        s=52,
+        color="#64748B",
+        alpha=0.45,
+        edgecolors="white",
+        linewidths=0.6,
         label=f"Other Qualified Players (n={len(background)})",
-        zorder=1,
+        zorder=2,
     )
 
-    # Layer 2: High-contrast spotlight targets
-    palette = {
-        "Field Players": "#2563EB",
-        "Starting Pitchers (SP)": "#059669",
-        "Relief Pitchers (RP)": "#D97706",
+    cohort_styles = {
+        "Field Players": ("#2563EB", "o"),
+        "Starting Pitchers (SP)": ("#059669", "s"),
+        "Relief Pitchers (RP)": ("#D97706", "^"),
     }
-    for cohort_name, color in palette.items():
+    for cohort_name, (color, marker) in cohort_styles.items():
         sub = spotlight[spotlight["Cohort"] == cohort_name]
         if not sub.empty:
             ax.scatter(
                 sub["hof_score"],
                 sub["salary_surplus_k"],
-                s=145,
-                color=color,
+                s=155,
+                c=color,
+                marker=marker,
                 alpha=0.95,
                 edgecolors="#0F172A",
-                linewidths=1.1,
+                linewidths=1.15,
                 label=cohort_name,
                 zorder=4,
             )
 
-    ax.axvline(0, color="#334155", linestyle="--", linewidth=1.5, zorder=2)
-    ax.axhline(0, color="#334155", linestyle="--", linewidth=1.5, zorder=2)
+    ax.axvline(0, color="#334155", linestyle="--", linewidth=1.4, zorder=1)
+    ax.axhline(0, color="#334155", linestyle="--", linewidth=1.4, zorder=1)
 
-    x_min, x_max = df["hof_score"].min() - 0.12, df["hof_score"].max() + 0.25
-    y_min, y_max = df["salary_surplus_k"].min() - 2500, df["salary_surplus_k"].max() + 3200
+    x_min = min(-0.85, df["hof_score"].min() - 0.35)
+    x_max = df["hof_score"].max() + 0.65
+    y_min = min(-115000, df["salary_surplus_k"].min() * 1.85)
+    y_max = 45000
+
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
 
-    # Highlight Top-Right "Elite Bargains" quadrant
-    ax.axvspan(0, x_max, ymin=(0 - y_min) / (y_max - y_min), ymax=1.0, color="#DCFCE7", alpha=0.38, zorder=0)
+    ax.fill_between([0, x_max], 0, y_max, color="#DCFCE7", alpha=0.35, zorder=0)
 
-    ax.text(
-        0.98, 0.96, "ELITE BARGAINS\n+ HOF Pace & Below-Median Pay",
-        transform=ax.transAxes, ha="right", va="top", fontsize=11.5, fontweight="bold",
-        color="#15803D", bbox=dict(boxstyle="round,pad=0.4", facecolor="white", edgecolor="#86EFAC", lw=1.2),
+    # Pin quadrant callout boxes to outer edges away from player points
+    banner_bargain = ax.text(
+        0.99, 0.982, "ELITE BARGAINS (+ HOF Pace & Below-Median Pay)",
+        transform=ax.transAxes, ha="right", va="top", fontsize=10, fontweight="bold",
+        color="#15803D", bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="#86EFAC", lw=1.2),
+        zorder=7,
     )
-    ax.text(
-        0.98, 0.04, "FAIR-MARKET STARS (+ HOF, Above-Median Pay)",
-        transform=ax.transAxes, ha="right", va="bottom", fontsize=10, fontweight="bold", color="#1E40AF",
+    banner_stars = ax.text(
+        0.99, 0.018, "FAIR-MARKET SUPERSTARS (+ HOF Pace, Above-Median Pay)",
+        transform=ax.transAxes, ha="right", va="bottom", fontsize=9.5, fontweight="bold",
+        color="#1E40AF", bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="#BFDBFE", alpha=0.95),
+        zorder=7,
     )
-    ax.text(
-        0.02, 0.96, "VALUE DEPTH (Near-HOF, Below-Median Pay)",
-        transform=ax.transAxes, ha="left", va="top", fontsize=10, fontweight="bold", color="#475569",
+    banner_depth = ax.text(
+        0.012, 0.53, "VALUE DEPTH\n(Near-HOF, +Surplus)",
+        transform=ax.transAxes, ha="left", va="bottom", fontsize=8.8, fontweight="bold",
+        color="#475569", bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor="#CBD5E1", alpha=0.95),
+        zorder=7,
     )
 
-    # Clean, large callout pills for top 9 targets only
-    top_labels = spotlight.head(LABEL_N)
+    labeled_df = pd.concat([
+        bargains.head(6),
+        right_stars.head(6),
+    ]).drop_duplicates(subset=["player_name", "pos"])
+
     texts = []
-    for _, r in top_labels.iterrows():
+    for _, r in labeled_df.iterrows():
+        is_right_star = r["hof_score"] >= 1.25 and r["salary_surplus_k"] <= 0
+        pill_edge = "#93C5FD" if is_right_star else "#86EFAC"
         texts.append(
             ax.text(
                 r["hof_score"],
                 r["salary_surplus_k"],
                 f" {r['player_name']} ({r['pos']}) ",
-                fontsize=11,
+                fontsize=9.8,
                 fontweight="bold",
                 color="#0F172A",
-                bbox=dict(boxstyle="round,pad=0.2", facecolor="white", edgecolor="#CBD5E1", alpha=0.92),
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor=pill_edge, alpha=0.95),
                 zorder=6,
             )
         )
@@ -176,36 +197,43 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
     if HAS_ADJUST_TEXT and texts:
         adjust_text(
             texts,
-            x=spotlight["hof_score"].values,
-            y=spotlight["salary_surplus_k"].values,
+            x=df["hof_score"].values,
+            y=df["salary_surplus_k"].values,
             ax=ax,
-            expand=(1.45, 1.65),
+            objects=[banner_bargain, banner_stars, banner_depth],
+            expand=(1.35, 1.55),
             force_text=(0.8, 1.0),
-            arrowprops=dict(arrowstyle="-", color="#334155", lw=1.1),
+            force_points=(0.5, 0.7),
+            arrowprops=dict(arrowstyle="-", color="#334155", lw=1.0, shrinkA=6),
         )
 
+    yticks = [20000, 10000, 5000, 0, -5000, -10000, -25000, -50000]
+    ax.set_yticks(yticks)
     ax.yaxis.set_major_formatter(mtick.StrMethodFormatter("${x:,.0f}K"))
-    ax.tick_params(labelsize=11.5)
-    ax.set_xlabel("HOF Trajectory Score  (0.0 = 95% Hall of Fame Pace)", fontsize=13, fontweight="bold", labelpad=10)
-    ax.set_ylabel("Salary Surplus vs. Cohort Median ($K)", fontsize=13, fontweight="bold", labelpad=10)
+    ax.tick_params(labelsize=11)
+
+    ax.set_xlabel("HOF Trajectory Score  (0.0 = 95% Hall of Fame Pace)", fontsize=12.5, fontweight="bold", labelpad=10)
+    ax.set_ylabel("Salary Surplus vs. Cohort Median ($K, Symlog Scale)", fontsize=12, fontweight="bold", labelpad=10)
     ax.set_title(
-        f"2026 Top-{SPOTLIGHT_N} Controllable Bargains (Age <= {MAX_AGE}, Arb/FA > $850K)",
-        loc="left", fontsize=16.5, fontweight="bold", color="#0F172A", pad=14,
+        f"2026 Market Inefficiency Map: Top Bargains & Elite HOF-Pace Stars (Age <= {MAX_AGE})",
+        loc="left", fontsize=15.5, fontweight="bold", color="#0F172A", pad=34,
     )
 
+    # Place legend cleanly in a single horizontal bar above the plot area
     ax.legend(
-        loc="lower left",
-        bbox_to_anchor=(0.015, 0.03),
+        loc="upper left",
+        bbox_to_anchor=(0.0, 1.06),
+        ncol=4,
         frameon=True,
         facecolor="white",
         edgecolor="#CBD5E1",
-        fontsize=10.5,
+        fontsize=9.5,
     )
     sns.despine(top=True, right=True)
-    ax.grid(True, linestyle=":", alpha=0.45, color="#CBD5E1")
+    ax.grid(True, linestyle=":", alpha=0.5, color="#CBD5E1")
     fig.savefig(out_file, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
-    print(f"Saved clean quadrant chart to: {out_file}")
+    print(f"Saved edge-aligned 2026 Market Inefficiency Map to: {out_file}")
 
 
 if __name__ == "__main__":
