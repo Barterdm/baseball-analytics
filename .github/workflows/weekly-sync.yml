@@ -1,0 +1,39 @@
+name: Weekly MLB HOF Analytics Sync to Neon
+
+on:
+  schedule:
+    # Runs every Monday at 11:00 UTC (6:00 AM EST / 7:00 AM EDT)
+    - cron: "0 11 * * 1"
+  workflow_dispatch:
+    # Allows manual triggering anytime from the GitHub Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  sync-neon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run sync_to_neon.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: |
+          python sync_to_neon.py
