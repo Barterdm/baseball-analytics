@@ -49,3 +49,23 @@ This repository delivers a production-ready decision engine for **trade-deadline
                                                    ▲
                                                    │
                                     GitHub Actions (weekly-sync.yml)
+
+---
+
+## Phase 2 Modeling Roadmap
+
+To transition from a single-season diagnostic & age-curve benchmark into a multi-year front-office forecasting and contract-valuation system, Phase 2 introduces five targeted upgrades across ingestion, feature engineering, and valuation modeling:
+
+| Priority | Workstream | Technical Implementation | Front-Office Problem Solved | Target Schema / Module |
+| :---: | :--- | :--- | :--- | :--- |
+| **P1** | **Park & Era Normalization (`OPS+` / `ERA+` / `FIP`)** | Replace raw `OPS` and `ERA` inputs with ballpark- and run-environment-adjusted `OPS+`, `ERA+`, and `FIP` pulled via Baseball Reference / FanGraphs splits. | Eliminates Coors Field vs. pitcher-park distortion and decouples pitcher ratings from defense/bullpen luck. | `sync_to_neon.py` (`active_player_scores`) |
+| **P2** | **3-Year Recency-Weighted Windows** | Compute trailing 3-season weighted averages (`50%` Year $N$, `30%` Year $N-1$, `20%` Year $N-2$) with Bayesian shrinkage toward positional means for low-PA/IP samples. | Prevents single-season `BABIP` or `HR/FB` spikes from inflating multi-year trade or extension valuations. | `sync_to_neon.py` + Chadwick `Batting`/`Pitching` |
+| **P3** | **Statcast Quality-of-Contact & Pitch Modeling** | Ingest Baseball Savant `xwOBA`, `barrel_batted_rate`, `sprint_speed`, and pitch-level `Stuff+` / `Location+` for players under the `200 G` qualification floor. | Enables early breakout detection on pre-arbitration rookies before traditional box-score samples stabilize. | `fetch_statcast.py` -> `statcast_metrics` |
+| **P4** | **Multi-Year Contract & Surplus NPV Engine** | Project 3-to-5-year cumulative `salary_surplus_k` discounted for annual arbitration escalation (`Arb-1` -> `Arb-3`) and positional aging curves (`$/WAR` inflation). | Converts single-year surplus into Net Present Value (NPV) for pre-arb buyout extensions and trade packages. | `contract_npv.py` + `dashboard.py` |
+| **P5** | **Injury Attrition & IL Risk Survival Curve** | Train a Cox proportional hazards / survival probability model on historical IL stints, pitcher velocity drops, and workload spikes (`IP` / `G` jumps). | Quantifies downside availability risk for high-leverage relievers (`RP`) and 30+ starting pitchers (`SP`). | `durability_model.py` |
+
+### Phase 2 Implementation Milestones
+* [ ] **Milestone 2.1 — Era & Park Neutrality:** Add `ops_plus`, `era_plus`, and `fip` columns to `active_player_scores` in Neon PostgreSQL and recalibrate the 95% HOF logistic regression weights.
+* [ ] **Milestone 2.2 — Multi-Year Rolling Baselines:** Join trailing `T-1` and `T-2` Chadwick/Baseball Reference seasons in `sync_to_neon.py` and verify Spearman correlation lift on `backtest_age_curve.py`.
+* [ ] **Milestone 2.3 — Statcast Rookie Breakout Layer:** Add a dedicated `"Pre-Arb Watchlist (< 200 G)"` tab in `dashboard.py` powered by `xwOBA - wOBA` positive regression gaps.
+* [ ] **Milestone 2.4 — Trade & Extension NPV Simulator:** Build an interactive Streamlit calculator allowing Baseball Ops users to test multi-year extension offers against projected arbitration salaries.
