@@ -103,6 +103,8 @@ def get_engine(unpooled: bool = False):
         params = [p for p in query.split("&") if not p.startswith("channel_binding=")]
         db_url = f"{base}?{'&'.join(params)}" if params else base
 
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
     return create_engine(db_url, pool_pre_ping=True)
 
 
