@@ -31,9 +31,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run sync_to_neon.py
+      - name: Sync MLB data and valuation metrics to Neon
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
         run: |
           python sync_to_neon.py
+          python fix_dh_positions.py
+          python statcast_youth_valuation.py
+          python age_curve_report.py
