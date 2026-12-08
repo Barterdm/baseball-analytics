@@ -87,6 +87,8 @@ def normalize_name(name: str) -> str:
 def get_engine(unpooled: bool = False):
     """Build a SQLAlchemy engine for Neon (pooled for queries/writes, unpooled for DDL)."""
     env_var = "DATABASE_URL_UNPOOLED" if unpooled else "DATABASE_URL"
+    if unpooled and not os.getenv("DATABASE_URL_UNPOOLED") and os.getenv("DATABASE_URL"):
+        os.environ["DATABASE_URL_UNPOOLED"] = os.getenv("DATABASE_URL").replace("-pooler.", ".")
     raw_url = os.environ.get(env_var)
     if not raw_url:
         raise RuntimeError(f"Missing {env_var} in .env.local. Run 'neon deploy' first.")
