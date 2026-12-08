@@ -11,3 +11,6 @@ adjustText
 pybaseball
 python-pptx
 plotly
+curl_cffi
+beautifulsoup4
+lxml
