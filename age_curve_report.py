@@ -47,26 +47,26 @@ def run_age_curve_report() -> None:
             p.rating,
             p.hof_score AS raw_hof_score,
             CASE
-                WHEN p.age <= 24 THEN 1.12
-                WHEN p.age BETWEEN 25 AND 26 THEN 1.06
+                WHEN p.age <= 24 THEN 1.14
+                WHEN p.age BETWEEN 25 AND 26 THEN 1.07
                 WHEN p.age BETWEEN 27 AND 29 THEN 1.00
-                WHEN p.age BETWEEN 30 AND 31 THEN 0.93
-                WHEN p.age BETWEEN 32 AND 33 THEN 0.85
-                ELSE 0.75
+                WHEN p.age BETWEEN 30 AND 31 THEN 0.90
+                WHEN p.age BETWEEN 32 AND 33 THEN 0.80
+                ELSE 0.68
             END AS age_multiplier,
             ROUND((
                 ((p.hof_score + 2.5) * CASE
-                    WHEN p.age <= 24 THEN 1.12
-                    WHEN p.age BETWEEN 25 AND 26 THEN 1.06
+                    WHEN p.age <= 24 THEN 1.14
+                    WHEN p.age BETWEEN 25 AND 26 THEN 1.07
                     WHEN p.age BETWEEN 27 AND 29 THEN 1.00
-                    WHEN p.age BETWEEN 30 AND 31 THEN 0.93
-                    WHEN p.age BETWEEN 32 AND 33 THEN 0.85
-                    ELSE 0.75
+                    WHEN p.age BETWEEN 30 AND 31 THEN 0.90
+                    WHEN p.age BETWEEN 32 AND 33 THEN 0.80
+                    ELSE 0.68
                 END) - 2.5
             )::numeric, 3) AS age_adj_hof_score,
-            ROUND((p.salary_usd / 1000.0)::numeric, 0)::int AS salary_k,
-            ROUND((m.median_market_plus_salary / 1000.0)::numeric, 0)::int AS cohort_median_k,
-            ROUND(((m.median_market_plus_salary - p.salary_usd) / 1000.0)::numeric, 0)::int AS salary_surplus_k
+            ROUND((p.salary_usd / 100000.0)::numeric, 1) AS salary_100k,
+            ROUND((m.median_market_plus_salary / 100000.0)::numeric, 1) AS cohort_median_100k,
+            ROUND(((m.median_market_plus_salary - p.salary_usd) / 100000.0)::numeric, 1) AS salary_surplus_100k
         FROM active_player_scores p
         JOIN market_cohort_median m ON p.role = m.role
         WHERE p.salary_usd IS NOT NULL
@@ -82,22 +82,22 @@ def run_age_curve_report() -> None:
             *,
             ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY raw_hof_score ASC) * 100)::numeric, 1) AS raw_hof_pct,
             ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY age_adj_hof_score ASC) * 100)::numeric, 1) AS adj_hof_pct,
-            ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY salary_surplus_k ASC) * 100)::numeric, 1) AS surplus_pct
+            ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY salary_surplus_100k ASC) * 100)::numeric, 1) AS surplus_pct
         FROM age_adjusted_pool
     ),
     scored_report AS (
         SELECT
             *,
-            ROUND((0.60 * surplus_pct + 0.40 * raw_hof_pct)::numeric, 1) AS raw_value_index,
-            ROUND((0.60 * surplus_pct + 0.40 * adj_hof_pct)::numeric, 1) AS age_adj_value_index,
-            ROW_NUMBER() OVER (PARTITION BY pos ORDER BY (0.60 * surplus_pct + 0.40 * raw_hof_pct) DESC) AS raw_pos_rank,
-            ROW_NUMBER() OVER (PARTITION BY pos ORDER BY (0.60 * surplus_pct + 0.40 * adj_hof_pct) DESC) AS adj_pos_rank
+            ROUND((0.30 * surplus_pct + 0.70 * raw_hof_pct)::numeric, 1) AS raw_value_index,
+            ROUND((0.30 * surplus_pct + 0.70 * adj_hof_pct)::numeric, 1) AS age_adj_value_index,
+            ROW_NUMBER() OVER (PARTITION BY pos ORDER BY (0.30 * surplus_pct + 0.70 * raw_hof_pct) DESC) AS raw_pos_rank,
+            ROW_NUMBER() OVER (PARTITION BY pos ORDER BY (0.30 * surplus_pct + 0.70 * adj_hof_pct) DESC) AS adj_pos_rank
         FROM percentiles_and_ranks
     )
     SELECT
         pos, adj_pos_rank, raw_pos_rank, (raw_pos_rank - adj_pos_rank) AS rank_shift,
         player_name, team, age, age_multiplier, contract_tier,
-        raw_hof_score, age_adj_hof_score, salary_k, cohort_median_k, salary_surplus_k,
+        raw_hof_score, age_adj_hof_score, salary_100k, cohort_median_100k, salary_surplus_100k,
         raw_value_index, age_adj_value_index
     FROM scored_report
     ORDER BY pos ASC, adj_pos_rank ASC;
@@ -106,20 +106,19 @@ def run_age_curve_report() -> None:
     df.to_csv(CSV_OUT, index=False)
     print(f"Exported {len(df)} rows to {CSV_OUT}")
 
-    # Build clean Dumbbell Chart of Top 9 Age-Curve Risers vs. Top 7 Aging Discounts (zero dot overlap)
     df["index_delta"] = df["age_adj_value_index"] - df["raw_value_index"]
-    risers = df[df["age_adj_value_index"] >= 60].sort_values("index_delta", ascending=False).head(9)
-    fallers = df[df["raw_value_index"] >= 60].sort_values("index_delta", ascending=True).head(7)
+    risers = df[df["age_adj_value_index"] >= 55].sort_values("index_delta", ascending=False).head(8)
+    fallers = df[df["raw_value_index"] >= 55].sort_values("index_delta", ascending=True).head(6)
     movers = pd.concat([risers, fallers]).drop_duplicates(subset=["player_name", "pos"]).copy()
     movers = movers.sort_values("age_adj_value_index", ascending=True).reset_index(drop=True)
     movers["y_label"] = movers.apply(lambda r: f"{r['player_name']} ({r['pos']}, {r['age']}y)", axis=1)
 
     sns.set_theme(style="whitegrid", context="talk")
-    fig, ax = plt.subplots(figsize=(11.5, 7.2), dpi=300)
+    fig, ax = plt.subplots(figsize=(12.2, 7.6), dpi=300)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("#F8FAFC")
 
-    y_pos = range(len(movers))
+    y_pos = list(range(len(movers)))
     for i, r in movers.iterrows():
         is_riser = r["index_delta"] >= 0
         line_col = "#059669" if is_riser else "#DC2626"
@@ -131,22 +130,21 @@ def run_age_curve_report() -> None:
             alpha=0.85,
             zorder=2,
         )
-        # Delta callout right beside the arrow tip
-        offset = 1.3 if is_riser else -1.3
-        ha_align = "left" if is_riser else "right"
+        # Always place delta callout to the right of the rightmost endpoint so it never hits Y-axis labels
+        right_edge = max(r["raw_value_index"], r["age_adj_value_index"])
         sign = "+" if r["index_delta"] >= 0 else ""
         ax.text(
-            r["age_adj_value_index"] + offset,
+            right_edge + 1.4,
             i,
             f"{sign}{r['index_delta']:.1f} pts",
             va="center",
-            ha=ha_align,
+            ha="left",
             fontsize=10.5,
             fontweight="bold",
             color=line_col,
+            zorder=5,
         )
 
-    # Unadjusted baseline dots (slate) vs Age-Adjusted endpoint dots (green/red)
     ax.scatter(
         movers["raw_value_index"],
         y_pos,
@@ -165,7 +163,7 @@ def run_age_curve_report() -> None:
         color="#059669",
         edgecolors="#0F172A",
         linewidths=1.0,
-        label="Age-Adjusted Gain (Pre-Peak Upside <= 26y)",
+        label="Age-Adjusted Gain (<= 26y)",
         zorder=4,
     )
     ax.scatter(
@@ -175,26 +173,29 @@ def run_age_curve_report() -> None:
         color="#DC2626",
         edgecolors="#0F172A",
         linewidths=1.0,
-        label="Age-Adjusted Discount (Post-Peak >= 30y)",
+        label="Age-Adjusted Discount (>= 30y)",
         zorder=4,
     )
 
-    ax.set_yticks(list(y_pos))
-    ax.set_yticklabels(movers["y_label"], fontsize=11.5, fontweight="bold", color="#0F172A")
-    ax.set_xlim(35, 108)
-    ax.tick_params(axis="x", labelsize=11.5)
-    ax.set_xlabel("Composite Value-vs.-Performance Index (0–100 Scale)", fontsize=13, fontweight="bold", labelpad=10)
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(movers["y_label"], fontsize=11, fontweight="bold", color="#0F172A")
+    ax.set_xlim(32, 114)
+    ax.tick_params(axis="x", labelsize=11)
+    ax.set_xlabel("Composite Value-vs.-Performance Index (0–100 Scale)", fontsize=12.5, fontweight="bold", labelpad=10)
     ax.set_title(
         "Age-Curve Impact: Biggest Forward Risers vs. Veteran Discounts",
-        loc="left", fontsize=16.5, fontweight="bold", color="#0F172A", pad=14,
+        loc="left", fontsize=16, fontweight="bold", color="#0F172A", pad=36,
     )
 
+    # Put legend cleanly above plot area so it never overlaps bottom veteran rows
     ax.legend(
-        loc="lower left",
+        loc="upper left",
+        bbox_to_anchor=(0.0, 1.06),
+        ncol=3,
         frameon=True,
         facecolor="white",
         edgecolor="#CBD5E1",
-        fontsize=10.5,
+        fontsize=9.5,
     )
     sns.despine(top=True, right=True)
     ax.grid(True, axis="x", linestyle=":", alpha=0.55, color="#CBD5E1")

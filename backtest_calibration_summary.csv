@@ -1,0 +1,5 @@
+schedule,train_r_95_06,oos_test_r_07_13,full_r_95_13,top10_hit_rate_pct,top10_avg_3yr_val
+flat_1.00,0.3453,0.4319,0.3777,4.8,2.37
+baseline_current,0.3817,0.4741,0.4161,6.6,2.57
+steeper_aging,0.3848,0.4792,0.4197,6.6,2.58
+gentler_aging,0.3755,0.4675,0.4099,6.6,2.56

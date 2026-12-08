@@ -53,16 +53,16 @@ def fetch_chadwick_table(filename: str) -> pd.DataFrame:
 
 def age_multiplier(age: float) -> float:
     if age <= 24:
-        return 1.12
+        return 1.14
     if age <= 26:
-        return 1.06
+        return 1.07
     if age <= 29:
         return 1.00
     if age <= 31:
-        return 0.93
+        return 0.90
     if age <= 33:
-        return 0.85
-    return 0.75
+        return 0.80
+    return 0.68
 
 
 def prepare_historical_panels():
@@ -194,8 +194,8 @@ def run_rolling_backtest(panel: pd.DataFrame) -> pd.DataFrame:
         curr["adj_hof_pct"] = curr.groupby("role")["age_adj_hof_score"].rank(pct=True) * 100.0
         curr["surplus_pct"] = curr.groupby("role")["salary_surplus"].rank(pct=True) * 100.0
 
-        curr["raw_value_index"] = 0.60 * curr["surplus_pct"] + 0.40 * curr["raw_hof_pct"]
-        curr["age_adj_value_index"] = 0.60 * curr["surplus_pct"] + 0.40 * curr["adj_hof_pct"]
+        curr["raw_value_index"] = 0.30 * curr["surplus_pct"] + 0.70 * curr["raw_hof_pct"]
+        curr["age_adj_value_index"] = 0.30 * curr["surplus_pct"] + 0.70 * curr["adj_hof_pct"]
 
         # Forward 3-year realized value (T+1, T+2, T+3) — injured/retired players get 0 for missed seasons
         fwd = (
