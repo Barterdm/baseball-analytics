@@ -108,7 +108,13 @@ def fix_misclassified_dh():
 
     # Recalculate Performance Index (hof_score) & rating with updated positional weights
     new_scores = recalibrate_hof_score(df)
-    has_3yr = df["shrunk_3yr_ops_plus"].notna() | df["era_plus"].notna()
+    ops_col = next(
+        (c for c in ["shrunk_3yr_ops_plus", "shrunk_ops_plus", "ops_plus_3yr", "ops_plus"] if c in df.columns),
+        None,
+    )
+    ops_mask = df[ops_col].notna() if ops_col else pd.Series(False, index=df.index)
+    era_mask = df["era_plus"].notna() if "era_plus" in df.columns else pd.Series(False, index=df.index)
+    has_3yr = ops_mask | era_mask
     df["hof_score"] = new_scores.where(has_3yr, df["hof_score"])
     df["rating"] = df["hof_score"].apply(lambda x: "+" if pd.notna(x) and x >= 0 else "-")
 
