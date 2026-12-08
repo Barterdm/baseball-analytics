@@ -20,22 +20,32 @@ def get_database_url() -> str:
     url = ""
     try:
         if "DATABASE_URL" in st.secrets:
-            url = st.secrets["DATABASE_URL"]
+            url = str(st.secrets["DATABASE_URL"]).strip()
     except Exception:
         url = ""
     if not url:
-        url = os.getenv("DATABASE_URL", "")
+        url = os.getenv("DATABASE_URL", "").strip()
     if not url:
-        st.error("DATABASE_URL not configured in st.secrets or .env.local.")
+        st.error("DATABASE_URL not configured in Streamlit Secrets (.streamlit/secrets.toml) or .env.local.")
         st.stop()
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
+    sep = "&" if "?" in url else "?"
+    if "sslmode=" not in url:
+        url = f"{url}{sep}sslmode=require"
+        sep = "&"
+    if "connect_timeout=" not in url:
+        url = f"{url}{sep}connect_timeout=15"
     return url
 
 
 @st.cache_resource
 def get_engine():
-    return create_engine(get_database_url(), pool_pre_ping=True)
+    return create_engine(
+        get_database_url(),
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
 
 
 def age_mult_expr(col: str = "p.age") -> str:
