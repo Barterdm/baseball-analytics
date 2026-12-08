@@ -199,25 +199,36 @@ def fetch_3yr_pitching_features(anchor_year: int = 2026) -> pd.DataFrame:
 
 def recalibrate_hof_score(df: pd.DataFrame) -> pd.Series:
     """
-    Computes position-neutral, era-normalized, 3-year shrunk HOF trajectory score.
-    Centered at 0.0 for the 95% Hall of Fame pace threshold (~125 OPS+ / Pitch+).
+    Computes position-neutral, era-normalized, 3-year shrunk Performance Index.
+    Centered at 0.0 for the All-Star / Tier-1 benchmark (~125 OPS+ / Pitch+).
     """
     scores = pd.Series(index=df.index, dtype=float)
 
     is_hitter = df["role"] == "field_player"
     pos_wt = df.loc[is_hitter, "primary_pos"].map(POS_DIFFICULTY).fillna(0.0)
-    ops_p = df.loc[is_hitter, "shrunk_3yr_ops_plus"].fillna(100.0)
+    ops_p = get_numeric_col(df, "shrunk_3yr_ops_plus", 100.0).loc[is_hitter]
     scores.loc[is_hitter] = ((ops_p - 125.0) / 28.0) + (pos_wt * 0.45)
 
+    # Derive pitch quality from 3-yr pitch_plus if present, else blend ERA+ and FIP-derived plus
+    if "raw_3yr_pitch_plus" in df.columns:
+        base_pitch = get_numeric_col(df, "raw_3yr_pitch_plus", 100.0)
+    else:
+        era_p = get_numeric_col(df, "era_plus", 100.0)
+        fip_val = get_numeric_col(df, "fip", 4.15).replace(0, 4.15)
+        fip_p = ((4.15 / fip_val) * 100.0).clip(35.0, 250.0)
+        base_pitch = 0.50 * era_p + 0.50 * fip_p
+
+    eff_ip = get_numeric_col(df, "total_eff_ip", 80.0)
+
     is_sp = df["role"] == "starter"
-    sp_ip = df.loc[is_sp, "total_eff_ip"].fillna(0.0)
-    sp_raw = df.loc[is_sp, "raw_3yr_pitch_plus"].fillna(100.0)
+    sp_ip = eff_ip.loc[is_sp]
+    sp_raw = base_pitch.loc[is_sp]
     sp_shrunk = (sp_raw * sp_ip + 100.0 * SP_IP_PRIOR) / (sp_ip + SP_IP_PRIOR)
     scores.loc[is_sp] = (sp_shrunk - 124.0) / 30.0
 
     is_rp = df["role"] == "reliever"
-    rp_ip = df.loc[is_rp, "total_eff_ip"].fillna(0.0)
-    rp_raw = df.loc[is_rp, "raw_3yr_pitch_plus"].fillna(100.0)
+    rp_ip = eff_ip.loc[is_rp]
+    rp_raw = base_pitch.loc[is_rp]
     rp_shrunk = (rp_raw * rp_ip + 100.0 * RP_IP_PRIOR) / (rp_ip + RP_IP_PRIOR)
     scores.loc[is_rp] = (rp_shrunk - 128.0) / 32.0
 
