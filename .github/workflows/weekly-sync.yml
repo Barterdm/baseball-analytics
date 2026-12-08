@@ -37,6 +37,7 @@ jobs:
           DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
         run: |
           python sync_to_neon.py
+          python update_normalized_scores.py
           python fix_dh_positions.py
           python statcast_youth_valuation.py
           python age_curve_report.py

@@ -118,7 +118,7 @@ def build_statcast_youth_report():
     cols = [
         "player_name", "team", "primary_pos", "age", "salary_100k",
         "bbe", "barrel_pct", "hard_hit_pct", "statcast_contact_plus",
-        "shrunk_3yr_ops_plus", "youth_perf_index", "perf_gain_vs_box"
+        *[c for c in ["shrunk_3yr_ops_plus", "ops_plus"] if c in youth.columns], "youth_perf_index", "perf_gain_vs_box"
     ]
     print(f"\nTop 15 Young Hitters (Age <= {MAX_YOUTH_AGE}) Ranked by Barrel% & Hard-Hit% Informed Performance Index:")
     print(youth[cols].head(15).to_string(index=False))
