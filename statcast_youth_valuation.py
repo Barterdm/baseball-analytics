@@ -99,7 +99,11 @@ def build_statcast_youth_report():
     ].copy()
 
     pos_wt = youth["primary_pos"].map(POS_DIFFICULTY).fillna(0.0)
-    ops_3yr = youth["shrunk_3yr_ops_plus"].fillna(100.0)
+    ops_col = next(
+        (c for c in ["shrunk_3yr_ops_plus", "shrunk_ops_plus", "ops_plus_3yr", "ops_plus"] if c in youth.columns),
+        None,
+    )
+    ops_3yr = youth[ops_col].fillna(100.0) if ops_col else pd.Series(100.0, index=youth.index)
     sc_plus = youth["statcast_contact_plus"]
 
     # Blend 55% Statcast Contact Quality + 45% 3-Yr Shrunk OPS+ for young hitters
