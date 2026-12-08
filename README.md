@@ -1,3 +1,5 @@
+**Live Interactive Dashboard:** [https://mlb-market-project.streamlit.app/](https://mlb-market-project.streamlit.app/)
+
 # MLB Player Valuation, Payroll Surplus & Age-Curve Analytics Pipeline
 
 An end-to-end Baseball Operations & Quantitative R&D analytics pipeline built with **Python**, **Neon PostgreSQL**, **GitHub Actions**, **Streamlit**, and **matplotlib/seaborn**. The system evaluates active MLB players across `field_player`, `starter`, and `reliever` cohorts by pairing a **Performance Index** (`0.0` = All-Star / Tier-1 benchmark) with **cohort-relative payroll surplus** (measured in **`$100K` units**, where `1.0 = $100,000`) and **forward MLB age-curve multipliers**.
