@@ -64,9 +64,9 @@ def run_age_curve_report() -> None:
                     ELSE 0.68
                 END) - 2.5
             )::numeric, 3) AS age_adj_hof_score,
-            ROUND((p.salary_usd / 100000.0)::numeric, 1) AS salary_100k,
-            ROUND((m.median_market_plus_salary / 100000.0)::numeric, 1) AS cohort_median_100k,
-            ROUND(((m.median_market_plus_salary - p.salary_usd) / 100000.0)::numeric, 1) AS salary_surplus_100k
+            ROUND((p.salary_usd / 1000000.0)::numeric, 1) AS salary_100k,
+            ROUND((m.median_market_plus_salary / 1000000.0)::numeric, 1) AS cohort_median_100k,
+            ROUND(((m.median_market_plus_salary - p.salary_usd) / 1000000.0)::numeric, 1) AS salary_surplus_m
         FROM active_player_scores p
         JOIN market_cohort_median m ON p.role = m.role
         WHERE p.salary_usd IS NOT NULL
@@ -82,7 +82,7 @@ def run_age_curve_report() -> None:
             *,
             ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY raw_hof_score ASC) * 100)::numeric, 1) AS raw_hof_pct,
             ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY age_adj_hof_score ASC) * 100)::numeric, 1) AS adj_hof_pct,
-            ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY salary_surplus_100k ASC) * 100)::numeric, 1) AS surplus_pct
+            ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY salary_surplus_m ASC) * 100)::numeric, 1) AS surplus_pct
         FROM age_adjusted_pool
     ),
     scored_report AS (
@@ -97,7 +97,7 @@ def run_age_curve_report() -> None:
     SELECT
         pos, adj_pos_rank, raw_pos_rank, (raw_pos_rank - adj_pos_rank) AS rank_shift,
         player_name, team, age, age_multiplier, contract_tier,
-        raw_hof_score, age_adj_hof_score, salary_100k, cohort_median_100k, salary_surplus_100k,
+        raw_hof_score, age_adj_hof_score, salary_100k, cohort_median_100k, salary_surplus_m,
         raw_value_index, age_adj_value_index
     FROM scored_report
     ORDER BY pos ASC, adj_pos_rank ASC;

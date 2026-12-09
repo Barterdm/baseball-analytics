@@ -110,7 +110,7 @@ def build_statcast_youth_report():
     youth["youth_blended_ops_plus"] = (0.55 * sc_plus + 0.45 * ops_3yr).round(1)
     youth["youth_perf_index"] = (((youth["youth_blended_ops_plus"] - 125.0) / 28.0) + (pos_wt * 0.45)).round(3)
     youth["perf_gain_vs_box"] = (youth["youth_perf_index"] - youth["hof_score"]).round(3)
-    youth["salary_100k"] = (youth["salary_usd"].fillna(780000) / 100000.0).round(1)
+    youth["salary_100k"] = (youth["salary_usd"].fillna(780000) / 1000000.0).round(1)
 
     youth = youth.sort_values("youth_perf_index", ascending=False)
     youth.to_csv(OUT_CSV, index=False)

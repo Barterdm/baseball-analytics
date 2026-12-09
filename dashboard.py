@@ -97,9 +97,9 @@ def load_player_valuation_data(include_pre_arb: bool) -> pd.DataFrame:
             ROUND(COALESCE(p.barrel_pct, 0.0)::numeric, 1) AS barrel_pct_val,
             ROUND(COALESCE(p.hard_hit_pct, 0.0)::numeric, 1) AS hard_hit_pct_val,
             ROUND(COALESCE(p.statcast_contact_plus, 0.0)::numeric, 1) AS sc_contact_plus,
-            ROUND((COALESCE(p.salary_usd, 780000) / 100000.0)::numeric, 1) AS salary_100k,
-            ROUND((COALESCE(m.median_market_plus_salary, 1500000) / 100000.0)::numeric, 1) AS cohort_median_100k,
-            ROUND(((COALESCE(m.median_market_plus_salary, 1500000) - COALESCE(p.salary_usd, 780000)) / 100000.0)::numeric, 1) AS surplus_100k
+            ROUND((COALESCE(p.salary_usd, 780000) / 1000000.0)::numeric, 1) AS salary_100k,
+            ROUND((COALESCE(m.median_market_plus_salary, 1500000) / 1000000.0)::numeric, 1) AS cohort_median_100k,
+            ROUND(((COALESCE(m.median_market_plus_salary, 1500000) - COALESCE(p.salary_usd, 780000)) / 1000000.0)::numeric, 1) AS surplus_m
         FROM active_player_scores p
         LEFT JOIN market_cohort_median m ON p.role = m.role
         WHERE 1=1
@@ -110,7 +110,7 @@ def load_player_valuation_data(include_pre_arb: bool) -> pd.DataFrame:
             *,
             ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY perf_index ASC) * 100)::numeric, 1) AS perf_pct,
             ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY age_adj_perf_index ASC) * 100)::numeric, 1) AS adj_perf_pct,
-            ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY surplus_100k ASC) * 100)::numeric, 1) AS surplus_pct
+            ROUND((PERCENT_RANK() OVER (PARTITION BY role ORDER BY surplus_m ASC) * 100)::numeric, 1) AS surplus_pct
         FROM base_pool
     )
     SELECT
@@ -125,7 +125,7 @@ def load_player_valuation_data(include_pre_arb: bool) -> pd.DataFrame:
 def main():
     st.title("⚾ MLB Market Inefficiency & Age-Curve Valuation")
     st.caption(
-        "Dollar figures in **$100K base units** (`10.0 = $1.0M`, `150.0 = $15.0M`) • "
+        "Dollar figures in **$1M base units** (`10.0 = $1.0M`, `150.0 = $15.0M`) • "
         "Calibrated Blend: **30% Payroll Surplus / 70% Performance Index** • "
         "Steeper Age Curve: **1.14x (<=24y) down to 0.68x (34y+)**"
     )
@@ -141,10 +141,10 @@ def main():
         min_age, max_age = int(df["age"].min()), int(df["age"].max())
         age_range = st.slider("Age Range", min_value=min_age, max_value=max_age, value=(min_age, max_age))
 
-        min_surplus = float(df["surplus_100k"].min())
-        max_surplus = float(df["surplus_100k"].max())
+        min_surplus = float(df["surplus_m"].min())
+        max_surplus = float(df["surplus_m"].max())
         surplus_floor = st.slider(
-            "Min Payroll Surplus ($100K Units)",
+            "Min Payroll Surplus ($1M Units)",
             min_value=round(min_surplus, 1),
             max_value=round(max_surplus, 1),
             value=round(max(min_surplus, -50.0), 1),
@@ -154,7 +154,7 @@ def main():
     filtered = df[
         df["role"].isin(selected_roles)
         & (df["age"].between(age_range[0], age_range[1]))
-        & (df["surplus_100k"] >= surplus_floor)
+        & (df["surplus_m"] >= surplus_floor)
     ].reset_index(drop=True)
 
     tab1, tab2, tab3 = st.tabs([
@@ -166,7 +166,7 @@ def main():
     with tab1:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Players Shown", f"{len(filtered):,}")
-        c2.metric("Median Surplus ($100K)", f"{filtered['surplus_100k'].median():.1f}" if not filtered.empty else "0.0")
+        c2.metric("Median Surplus ($1M)", f"{filtered['surplus_m'].median():.1f}" if not filtered.empty else "0.0")
         c3.metric("Top Age-Adj Value Index", f"{filtered['age_adj_value_index'].max():.1f}" if not filtered.empty else "0.0")
         c4.metric(
             "Top Player",
@@ -188,11 +188,11 @@ def main():
             fig = px.scatter(
                 plot_df,
                 x="perf_index",
-                y="surplus_100k",
+                y="surplus_m",
                 color="Cohort",
                 symbol="Cohort",
                 hover_name="player_name",
-                custom_data=["player_name", "team", "pos", "age", "salary_100k", "surplus_100k", "perf_index", "age_adj_value_index"],
+                custom_data=["player_name", "team", "pos", "age", "salary_100k", "surplus_m", "perf_index", "age_adj_value_index"],
                 color_discrete_map={
                     "Field Players": "#3B82F6",
                     "Starting Pitchers (SP)": "#10B981",
@@ -200,7 +200,7 @@ def main():
                 },
                 labels={
                     "perf_index": "Performance Index (0.0 = Tier-1 Benchmark)",
-                    "surplus_100k": "Payroll Surplus ($100K Units)",
+                    "surplus_m": "Payroll Surplus ($1M Units)",
                 },
                 height=520,
             )
@@ -208,7 +208,7 @@ def main():
                 marker=dict(size=10, opacity=0.9, line=dict(width=1, color="#0F172A")),
                 hovertemplate=(
                     "<b>%{customdata[0]}</b> (%{customdata[1]} • %{customdata[2]} • %{customdata[3]}y)<br>"
-                    "Salary: %{customdata[4]:.1f} ($100K) | Surplus: %{customdata[5]:.1f} ($100K)<br>"
+                    "Salary: %{customdata[4]:.1f} ($1M) | Surplus: %{customdata[5]:.1f} ($1M)<br>"
                     "Performance Index: %{customdata[6]:.3f} | Age-Adj Value Index: %{customdata[7]:.1f}"
                     "<extra></extra>"
                 ),
@@ -239,7 +239,7 @@ def main():
                 st.dataframe(
                     picked_df[[
                         "player_name", "team", "pos", "age", "salary_100k",
-                        "surplus_100k", "perf_index", "age_adj_value_index"
+                        "surplus_m", "perf_index", "age_adj_value_index"
                     ]],
                     use_container_width=True,
                     hide_index=True,
@@ -251,7 +251,7 @@ def main():
             st.subheader("Top Age-Adjusted Value Targets")
             show_cols = [
                 "player_name", "team", "pos", "age",
-                "salary_100k", "surplus_100k", "perf_index", "age_adj_value_index"
+                "salary_100k", "surplus_m", "perf_index", "age_adj_value_index"
             ]
             top_df = filtered.sort_values("age_adj_value_index", ascending=False)[show_cols].head(20)
             st.dataframe(top_df, use_container_width=True, hide_index=True, height=520)

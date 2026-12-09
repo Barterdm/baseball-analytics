@@ -53,16 +53,16 @@ def fetch_quadrant_data() -> pd.DataFrame:
         p.career_g,
         p.rating,
         p.hof_score,
-        ROUND((p.salary_usd / 100000.0)::numeric, 1) AS salary_100k,
-        ROUND((m.median_market_plus_salary / 100000.0)::numeric, 1) AS cohort_median_100k,
-        ROUND(((m.median_market_plus_salary - p.salary_usd) / 100000.0)::numeric, 1) AS salary_surplus_100k
+        ROUND((p.salary_usd / 1000000.0)::numeric, 1) AS salary_100k,
+        ROUND((m.median_market_plus_salary / 1000000.0)::numeric, 1) AS cohort_median_100k,
+        ROUND(((m.median_market_plus_salary - p.salary_usd) / 1000000.0)::numeric, 1) AS salary_surplus_m
     FROM active_player_scores p
     JOIN market_cohort_median m ON p.role = m.role
     WHERE p.salary_usd IS NOT NULL
       {tier_filter}
       AND p.age <= {MAX_AGE}
       AND p.hof_score >= {MIN_PERF}
-      AND ((m.median_market_plus_salary - p.salary_usd) / 100000.0) >= {MIN_SURPLUS_100K}
+      AND ((m.median_market_plus_salary - p.salary_usd) / 1000000.0) >= {MIN_SURPLUS_100K}
       AND (
           (p.role = 'field_player' AND p.career_g >= 200)
           OR (p.role = 'reliever'  AND p.career_g >= 80)
@@ -75,7 +75,7 @@ def fetch_quadrant_data() -> pd.DataFrame:
 def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
     df = df.copy()
     df["hof_pct"] = df.groupby("role")["hof_score"].rank(pct=True) * 100
-    df["surplus_pct"] = df.groupby("role")["salary_surplus_100k"].rank(pct=True) * 100
+    df["surplus_pct"] = df.groupby("role")["salary_surplus_m"].rank(pct=True) * 100
     df["bargain_index"] = 0.30 * df["surplus_pct"] + 0.70 * df["hof_pct"]
 
     role_labels = {
@@ -86,10 +86,10 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
     df["Cohort"] = df["role"].map(role_labels).fillna(df["role"])
 
     # Spotlight upper-right elite bargains + key borderline targets (near 0.0 performance or 0.0 surplus)
-    upper_right = df[(df["hof_score"] >= 0.0) & (df["salary_surplus_100k"] > 0)].copy()
+    upper_right = df[(df["hof_score"] >= 0.0) & (df["salary_surplus_m"] > 0)].copy()
     borderline = df[
-        ((df["hof_score"] >= -0.42) & (df["salary_surplus_100k"] >= -30))
-        & ~((df["hof_score"] >= 0.0) & (df["salary_surplus_100k"] > 0))
+        ((df["hof_score"] >= -0.42) & (df["salary_surplus_m"] >= -30))
+        & ~((df["hof_score"] >= 0.0) & (df["salary_surplus_m"] > 0))
     ].sort_values("bargain_index", ascending=False).head(12)
 
     spotlight = pd.concat([upper_right, borderline]).drop_duplicates(subset=["player_name", "pos"])
@@ -102,7 +102,7 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
 
     ax.scatter(
         background["hof_score"],
-        background["salary_surplus_100k"],
+        background["salary_surplus_m"],
         s=55,
         color="#64748B",
         alpha=0.45,
@@ -122,7 +122,7 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
         if not sub.empty:
             ax.scatter(
                 sub["hof_score"],
-                sub["salary_surplus_100k"],
+                sub["salary_surplus_m"],
                 s=165,
                 c=color,
                 marker=marker,
@@ -139,7 +139,7 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
     x_min = min(-0.62, df["hof_score"].min() - 0.12)
     x_max = max(0.85, df["hof_score"].max() + 0.18)
     y_min = -48
-    y_max = max(295, df["salary_surplus_100k"].max() + 55)
+    y_max = max(295, df["salary_surplus_m"].max() + 55)
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -168,12 +168,12 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
 
     texts = []
     for _, r in spotlight.iterrows():
-        is_upper_right = (r["hof_score"] >= 0.0) and (r["salary_surplus_100k"] > 0)
+        is_upper_right = (r["hof_score"] >= 0.0) and (r["salary_surplus_m"] > 0)
         pill_edge = "#16A34A" if is_upper_right else "#93C5FD"
         texts.append(
             ax.text(
                 r["hof_score"],
-                r["salary_surplus_100k"],
+                r["salary_surplus_m"],
                 f" {r['player_name']} ({r['pos']}) ",
                 fontsize=9.2,
                 fontweight="bold",
@@ -187,7 +187,7 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
         adjust_text(
             texts,
             x=df["hof_score"].values,
-            y=df["salary_surplus_100k"].values,
+            y=df["salary_surplus_m"].values,
             ax=ax,
             objects=[banner_bargain, banner_depth, banner_border],
             expand=(1.40, 1.65),
@@ -196,11 +196,11 @@ def build_slide_chart(df: pd.DataFrame, out_file: str) -> None:
             arrowprops=dict(arrowstyle="-", color="#334155", lw=1.0, shrinkA=6),
         )
 
-    ax.yaxis.set_major_formatter(mtick.StrMethodFormatter("{x:,.0f} ($100K)"))
+    ax.yaxis.set_major_formatter(mtick.StrMethodFormatter("{x:,.0f} ($1M)"))
     ax.tick_params(labelsize=11)
 
     ax.set_xlabel("Performance Index  (0.0 = All-Star / Tier-1 Benchmark)", fontsize=12.5, fontweight="bold", labelpad=10)
-    ax.set_ylabel("Salary Surplus vs. Cohort Median (Units of $100K)", fontsize=12, fontweight="bold", labelpad=10)
+    ax.set_ylabel("Salary Surplus vs. Cohort Median (Units of $1M)", fontsize=12, fontweight="bold", labelpad=10)
     ax.set_title(
         f"2026 Market Inefficiency Map: Elite Bargains & Borderline Targets (Age <= {MAX_AGE})",
         loc="left", fontsize=15.5, fontweight="bold", color="#0F172A", pad=34,
