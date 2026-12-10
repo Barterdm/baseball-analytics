@@ -272,8 +272,7 @@ if selected_positions and "primary_pos" in filtered.columns:
     filtered = filtered[filtered["primary_pos"].isin(selected_positions)]
 if "age" in filtered.columns:
     filtered = filtered[filtered["age"].between(age_range[0], age_range[1], inclusive="both")]
-if "surplus_m" in filtered.columns:
-    if filtered["surplus_m"].notna().any():
+if "surplus_m" in filtered.columns and filtered["surplus_m"].notna().any():
     filtered = filtered[filtered["surplus_m"].isna() | (filtered["surplus_m"] >= min_surplus)]
 if search_query.strip():
     q_lower = search_query.strip().lower()
