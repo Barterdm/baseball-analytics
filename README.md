@@ -84,24 +84,8 @@ The pipeline runs end-to-end every week via **GitHub Actions** (`.github/workflo
                   5. dashboard.py (Streamlit Community Cloud & Plotly UI)
 
                   🖥️ Interactive Dashboard FeaturesDual Benchmark Anchor Toggle: Switch seamlessly between Tier-1 All-Star Anchor (0.0 = All-Star) and Role-Average Anchor (0.0 = MLB Average).Market Inefficiency Quadrant: Shaded quadrant view with zoomed $1M surplus scaling, quadrant callouts, and non-overlapping top-target annotations.Young Hitters Statcast Watchlist (Age ≤ 25): Ranks pre-arbitration and rookie hitters by Statcast contact quality (65% Barrel% / 35% Hard-Hit%).Full Scouting Board & CSV Export: Filter by role (field_player, starter, reliever), verified primary position, age ceiling, and minimum $1M surplus, with one-click CSV download.🚀 Running LocallyBashgit clone [https://github.com/Barterdm/baseball-analytics.git](https://github.com/Barterdm/baseball-analytics.git)
-cd baseball-analytics
-pip install -r requirements.txt
-export DATABASE_URL="postgresql://<user>:<password>@<neon-host>/neondb?sslmode=require"
-streamlit run dashboard.py
-📁 Repository StructureFile / DirectoryPurposedashboard.pyDark-themed Streamlit & Plotly interactive scouting application with dual benchmark anchorssync_to_neon.pyPulls seasonal stats, payrolls, and historical baselines into Neon PostgreSQLupdate_normalized_scores.pyCalculates empirical Bayes shrunk metrics, hof_score (perf_index), and $1M surplus_mfeature_engineering.pyCore feature transformations, cohort medians, and composite weighting logicfix_dh_positions.pyResolves misclassified DH/OF records via MLB Stats API and multi-year FanGraphs fielding logsstatcast_youth_valuation.pyApplies 65% Barrel% / 35% Hard-Hit% contact scoring for hitters age ≤ 25age_curve_report.pyGenerates biological aging-curve (1.14x–0.68x) diagnostics and cohort PNG visuals.github/workflows/weekly-sync.ymlAutomated weekly CI/CD pipeline executing all sync and enrichment scripts
----
 
-### 2. Auto-Detect Your Generated `.png` & Push `README.md` in Codespaces
 
-Run this command block in `/workspaces/baseball-analytics`—it automatically locates any `.png` file you generated in the repo (or `assets/`), links it cleanly inside `README.md`, and pushes to `main`:
-
-```bash
-cd /workspaces/baseball-analytics && \
-mkdir -p assets && \
-PNG_PATH=$(find . -maxdepth 2 -name "*.png" | head -n 1 | sed 's|^\./||') && \
-if [ -z "$PNG_PATH" ]; then PNG_PATH="assets/market_inefficiency.png"; fi && \
-echo "Linking PNG in README.md: $PNG_PATH" && \
-cat << 'EOF' > README.md
 # ⚾ MLB Player Valuation & Market Inefficiency Pipeline
 
 [![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-Streamlit_Cloud-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://mlb-market-project.streamlit.app/)
