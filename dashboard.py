@@ -154,29 +154,32 @@ def load_player_data() -> pd.DataFrame:
     else:
         df["ops_plus_3yr"] = np.nan
 
-    # Ensure salary_m ($1M base units) from any salary column variant
+    # Ensure salary_m ($1M base units) with row-wise unit normalization
     if "salary_m" not in df.columns:
         sal_col = next((c for c in df.columns if "sal" in c.lower() or "payroll" in c.lower() or "aav" in c.lower()), None)
         if sal_col:
             vals = pd.to_numeric(df[sal_col], errors="coerce")
-            if vals.median() > 10_000:
-                df["salary_m"] = (vals / 1_000_000.0).round(2)
-            elif vals.median() > 500:
-                df["salary_m"] = (vals / 10.0).round(2)
-            else:
-                df["salary_m"] = vals.round(2)
+            # Normalize row-by-row in case mixed units exist (raw $ > 50,000 vs $1M)
+            vals = np.where(vals > 50_000, vals / 1_000_000.0, vals)
+            df["salary_m"] = pd.Series(vals, index=df.index).round(2)
         else:
             df["salary_m"] = np.nan
 
-    # Ensure surplus_m ($1M base units) from any surplus column variant
+    # Ensure surplus_m ($1M base units): Implied Production Value ($M) - Actual Salary ($M)
     if "surplus_m" not in df.columns:
         sur_col = next((c for c in df.columns if "surplus" in c.lower()), None)
         if sur_col:
             svals = pd.to_numeric(df[sur_col], errors="coerce")
-            df["surplus_m"] = (svals / 10.0).round(2) if "100k" in sur_col.lower() or svals.abs().median() > 40 else svals.round(2)
+            if "100k" in sur_col.lower():
+                svals = svals / 10.0
+            else:
+                svals = np.where(np.abs(svals) > 50_000, svals / 1_000_000.0, svals)
+            df["surplus_m"] = pd.Series(svals, index=df.index).round(2)
         elif df["salary_m"].notna().any():
-            cohort_med = df.groupby("role")["salary_m"].transform("median")
-            df["surplus_m"] = (cohort_med - df["salary_m"]).round(2)
+            # Map perf_index_above_avg into implied $M value around role median salary
+            cohort_med = df.groupby("role")["salary_m"].transform("median").fillna(1.5)
+            implied_val_m = np.clip(cohort_med + df["perf_index_above_avg"].fillna(0.0) * 18.0, 0.75, 45.0)
+            df["surplus_m"] = (implied_val_m - df["salary_m"]).round(2)
         else:
             df["surplus_m"] = 0.0
 
@@ -373,26 +376,67 @@ with tab_market:
             height=580,
         )
 
-        # Annotate top 12 composite targets
-        top_labels = plot_df.head(12)
-        for _, row in top_labels.iterrows():
+        # Zoom Y-axis to 2nd-98th percentile (+ padding) so single outliers do not flatten the cloud
+        y_lo = min(-5.0, float(plot_df["surplus_m"].quantile(0.02)) - 2.0)
+        y_hi = max(5.0, float(plot_df["surplus_m"].quantile(0.98)) + 3.0)
+        x_lo = float(plot_df[x_col].min()) - 0.06
+        x_hi = float(plot_df[x_col].max()) + 0.08
+
+        # Shade the Prime Value Target quadrant (top-right: x > 0, y > 0)
+        fig.add_shape(
+            type="rect",
+            x0=0.0, x1=x_hi, y0=0.0, y1=y_hi,
+            fillcolor="rgba(16, 185, 129, 0.08)",
+            line_width=0,
+            layer="below",
+        )
+
+        # Quadrant corner labels so scouts immediately see what each region means
+        quadrant_labels = [
+            (0.98, 0.97, "★ PRIME VALUE TARGETS<br>(Above Benchmark + Positive Surplus)", "#34D399", "right", "top"),
+            (0.02, 0.97, "🌱 COST-CONTROLLED DEPTH<br>(Pre-Arb / Positive Surplus)", "#38BDF8", "left", "top"),
+            (0.98, 0.03, "💎 MARKET-RATE STARS<br>(High Output + Paid Market Rate)", "#FBBF24", "right", "bottom"),
+            (0.02, 0.03, "⚠️ LOW SURPLUS / OVERPAY RISK<br>(Below Benchmark + Negative Surplus)", "#F87171", "left", "bottom"),
+        ]
+        for qx, qy, qtext, qcolor, xanchor, yanchor in quadrant_labels:
+            fig.add_annotation(
+                xref="paper", yref="paper",
+                x=qx, y=qy,
+                text=qtext,
+                showarrow=False,
+                xanchor=xanchor, yanchor=yanchor,
+                font=dict(size=11, color=qcolor),
+                bgcolor="rgba(15, 23, 42, 0.75)",
+                borderpad=5,
+            )
+
+        # Annotate top 8 non-overlapping targets with alternating offsets
+        top_labels = plot_df.head(8).reset_index(drop=True)
+        offsets = [(0, 14), (18, -14), (-18, 16), (0, -16), (22, 12), (-22, -12), (0, 20), (0, -20)]
+        for idx, row in top_labels.iterrows():
+            ax, ay = offsets[idx % len(offsets)]
             fig.add_annotation(
                 x=row[x_col],
                 y=row["surplus_m"],
                 text=row["player_name"],
-                showarrow=False,
-                yshift=11,
-                font=dict(size=10, color="#E2E8F0"),
+                showarrow=True,
+                arrowhead=0,
+                arrowcolor="#64748B",
+                ax=ax,
+                ay=ay,
+                font=dict(size=10, color="#F8FAFC"),
             )
 
-        fig.add_vline(x=0.0, line_dash="dash", line_color="#64748B", opacity=0.75)
-        fig.add_hline(y=0.0, line_dash="dash", line_color="#64748B", opacity=0.75)
+        fig.add_vline(x=0.0, line_dash="dash", line_color="#94A3B8", opacity=0.8)
+        fig.add_hline(y=0.0, line_dash="dash", line_color="#94A3B8", opacity=0.8)
+        fig.update_xaxes(range=[x_lo, x_hi], zeroline=False)
+        fig.update_yaxes(range=[y_lo, y_hi], zeroline=False)
         fig.update_layout(
             template="plotly_dark",
             paper_bgcolor="#0B1120",
             plot_bgcolor="#111827",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-            margin=dict(l=20, r=20, t=40, b=20),
+            margin=dict(l=20, r=20, t=45, b=20),
         )
         st.plotly_chart(fig, use_container_width=True)
 
