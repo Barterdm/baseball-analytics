@@ -1,5 +1,6 @@
 import os
 import re
+import requests
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
@@ -28,36 +29,72 @@ def extract_first_field_pos(raw_val) -> str | None:
     for tok in tokens:
         if tok in VALID_FIELD_POS:
             return tok
+    if "OF" in tokens:
+        return "OF"
     return None
+
+
+def fetch_mlb_api_positions(years=(2026, 2025, 2024)) -> pd.DataFrame:
+    """Fetch official primary field positions from the public MLB Stats API."""
+    rows = []
+    for yr in years:
+        try:
+            url = f"https://statsapi.mlb.com/api/v1/sports/1/players?season={yr}"
+            resp = requests.get(url, timeout=15)
+            resp.raise_for_status()
+            people = resp.json().get("people", [])
+            yr_wt = 1.0 if yr == years[0] else (0.75 if yr == years[1] else 0.5)
+            for p in people:
+                full_name = p.get("fullName")
+                abbr = (p.get("primaryPosition") or {}).get("abbreviation", "").upper()
+                if full_name and abbr in VALID_FIELD_POS:
+                    rows.append({
+                        "norm_name": normalize_name(pd.Series([full_name])).iloc[0],
+                        "pos": abbr,
+                        "g": 20.0,
+                        "weighted_g": 20.0 * yr_wt,
+                    })
+            print(f"Fetched {len(people)} MLB Stats API player records for {yr}.")
+        except Exception as exc:
+            print(f"Warning: MLB Stats API fetch failed for {yr} ({exc})")
+
+    if not rows:
+        return pd.DataFrame(columns=["norm_name", "pos", "g", "weighted_g"])
+    return pd.DataFrame(rows)
 
 
 def build_primary_fielding_map(years=(2026, 2025, 2024)) -> pd.DataFrame:
     frames = []
+
+    # 1. Try FanGraphs fielding logs (with multi-position token parsing)
     for yr in years:
         try:
             print(f"Fetching FanGraphs fielding logs for {yr}...")
-            fg = fielding_stats(yr, qual=1)
+            fg = fielding_stats(yr, qual=0)
             if fg is None or fg.empty:
                 continue
             name_col = "Name" if "Name" in fg.columns else ("PlayerName" if "PlayerName" in fg.columns else None)
             pos_col = "Pos" if "Pos" in fg.columns else ("POS" if "POS" in fg.columns else None)
             g_col = "G" if "G" in fg.columns else ("GP" if "GP" in fg.columns else None)
             if not (name_col and pos_col and g_col):
-                print(f"Skipping {yr}: missing expected columns {list(fg.columns)}")
                 continue
 
             sub = pd.DataFrame({
                 "norm_name": normalize_name(fg[name_col]),
-                "pos": fg[pos_col].astype(str).str.strip().str.upper(),
+                "pos": fg[pos_col].apply(extract_first_field_pos),
                 "g": pd.to_numeric(fg[g_col], errors="coerce").fillna(0.0),
             })
-            # Recency weight across years: most recent year has highest weight
             yr_wt = 1.0 if yr == years[0] else (0.75 if yr == years[1] else 0.5)
             sub["weighted_g"] = sub["g"] * yr_wt
             sub = sub[sub["pos"].isin(VALID_FIELD_POS) & (sub["g"] > 0)]
             frames.append(sub[["norm_name", "pos", "g", "weighted_g"]])
         except Exception as exc:
             print(f"Warning: fielding_stats({yr}) failed ({exc})")
+
+    # 2. Always include official MLB Stats API positions as reliable coverage
+    mlb_df = fetch_mlb_api_positions(years)
+    if not mlb_df.empty:
+        frames.append(mlb_df)
 
     if not frames:
         return pd.DataFrame(columns=["norm_name", "resolved_pos", "def_games"])
@@ -83,18 +120,19 @@ def fix_misclassified_dh():
     df["norm_name"] = normalize_name(df["player_name"])
     df = df.merge(primary_map, on="norm_name", how="left")
 
-    # Also check if an existing 'pos' column holds a specific defensive position when primary_pos is DH/OF
-    if "pos" in df.columns:
-        df["fallback_pos"] = df["pos"].apply(extract_first_field_pos)
-    else:
-        df["fallback_pos"] = None
+    # Check any existing 'pos' or 'positions' column in Neon as an extra fallback
+    fallback = pd.Series(None, index=df.index, dtype="object")
+    for col in ["pos", "positions", "all_positions"]:
+        if col in df.columns:
+            fallback = fallback.fillna(df[col].apply(extract_first_field_pos))
 
-    df["best_pos"] = df["resolved_pos"].fillna(df["fallback_pos"])
+    df["best_pos"] = df["resolved_pos"].fillna(fallback)
 
     needs_fix = (
         (df["role"] == "field_player")
         & (df["primary_pos"].isin(["DH", "OF"]))
         & (df["best_pos"].notna())
+        & (df["best_pos"] != "DH")
     )
 
     fixed_preview = df.loc[
