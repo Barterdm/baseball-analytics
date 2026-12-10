@@ -154,21 +154,31 @@ def load_player_data() -> pd.DataFrame:
     else:
         df["ops_plus_3yr"] = np.nan
 
-    # Ensure salary_m ($1M base units)
+    # Ensure salary_m ($1M base units) from any salary column variant
     if "salary_m" not in df.columns:
-        if "salary" in df.columns:
-            df["salary_m"] = (df["salary"] / 1_000_000.0).round(2)
+        sal_col = next((c for c in df.columns if "sal" in c.lower() or "payroll" in c.lower() or "aav" in c.lower()), None)
+        if sal_col:
+            vals = pd.to_numeric(df[sal_col], errors="coerce")
+            if vals.median() > 10_000:
+                df["salary_m"] = (vals / 1_000_000.0).round(2)
+            elif vals.median() > 500:
+                df["salary_m"] = (vals / 10.0).round(2)
+            else:
+                df["salary_m"] = vals.round(2)
         else:
             df["salary_m"] = np.nan
 
-    # Ensure surplus_m ($1M base units)
+    # Ensure surplus_m ($1M base units) from any surplus column variant
     if "surplus_m" not in df.columns:
-        if "surplus_100k" in df.columns:
-            df["surplus_m"] = (df["surplus_100k"] / 10.0).round(2)
-        else:
-            # Fallback cohort median surplus in $1M units
+        sur_col = next((c for c in df.columns if "surplus" in c.lower()), None)
+        if sur_col:
+            svals = pd.to_numeric(df[sur_col], errors="coerce")
+            df["surplus_m"] = (svals / 10.0).round(2) if "100k" in sur_col.lower() or svals.abs().median() > 40 else svals.round(2)
+        elif df["salary_m"].notna().any():
             cohort_med = df.groupby("role")["salary_m"].transform("median")
             df["surplus_m"] = (cohort_med - df["salary_m"]).round(2)
+        else:
+            df["surplus_m"] = 0.0
 
     # Guarantee perf_index_above_avg exists even if fallback needed
     if "perf_index_above_avg" not in df.columns:
@@ -263,7 +273,8 @@ if selected_positions and "primary_pos" in filtered.columns:
 if "age" in filtered.columns:
     filtered = filtered[filtered["age"].between(age_range[0], age_range[1], inclusive="both")]
 if "surplus_m" in filtered.columns:
-    filtered = filtered[filtered["surplus_m"].fillna(-999) >= min_surplus]
+    if filtered["surplus_m"].notna().any():
+    filtered = filtered[filtered["surplus_m"].isna() | (filtered["surplus_m"] >= min_surplus)]
 if search_query.strip():
     q_lower = search_query.strip().lower()
     name_match = filtered["player_name"].astype(str).str.lower().str.contains(q_lower, na=False)
@@ -349,8 +360,11 @@ with tab_market:
             hover_data=hover_cols,
             color_discrete_map={
                 "Hitter": "#38BDF8",
+                "field_player": "#38BDF8",
                 "SP": "#34D399",
+                "starter": "#34D399",
                 "RP": "#FBBF24",
+                "reliever": "#FBBF24",
             },
             labels={
                 x_col: x_label,
@@ -396,7 +410,7 @@ with tab_youth:
 
     youth_df = df.copy()
     if "role" in youth_df.columns:
-        youth_df = youth_df[youth_df["role"] == "Hitter"]
+        youth_df = youth_df[youth_df["role"].isin(["Hitter", "field_player"])]
     if "age" in youth_df.columns:
         youth_df = youth_df[youth_df["age"] <= 25]
 
